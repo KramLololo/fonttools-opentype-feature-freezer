@@ -12,6 +12,40 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
 
+def parseFeatureSelections(value: str) -> tuple[list[str], dict[str, int]]:
+    """Parse a comma-separated feature string.
+
+    Entries may be feature tags (``smcp``) or character-variant selections
+    (``cv01=2``).  Character-variant numbers are one-based.
+    """
+    feature_tags: list[str] = []
+    variants: dict[str, int] = {}
+
+    for raw_entry in value.split(","):
+        entry = raw_entry.strip()
+        if not entry:
+            continue
+
+        if "=" in entry:
+            tag, raw_variant = entry.split("=", 1)
+            tag = tag.strip().lower()
+            raw_variant = raw_variant.strip()
+            if not tag.startswith("cv") or len(tag) != 4:
+                raise ValueError(
+                    f"Variant selection '{entry}' is invalid; use cv01=2 syntax."
+                )
+            if not raw_variant.isdigit() or int(raw_variant) < 1:
+                raise ValueError(
+                    f"Variant selection '{entry}' is invalid; variant must be >= 1."
+                )
+            variants[tag] = int(raw_variant)
+            feature_tags.append(tag)
+        else:
+            feature_tags.append(entry.lower())
+
+    return feature_tags, variants
+
+
 def parseOptions(args: Sequence[str] | None = None) -> Namespace:
     parser = ArgumentParser(
         description=(
@@ -24,7 +58,7 @@ def parseOptions(args: Sequence[str] | None = None) -> Namespace:
         epilog=(
             "Examples: "
             "%(prog)s -f 'c2sc,smcp' -S -U SC OpenSans.ttf OpenSansSC.ttf "
-            "%(prog)s -R 'Lato/Otal' Lato-Regular.ttf Otal-Regular.ttf"
+            "%(prog)s -f 'cv01=2' Font.ttf Font-CV2.ttf"
         ),
     )
 
@@ -44,7 +78,10 @@ def parseOptions(args: Sequence[str] | None = None) -> Namespace:
         dest="features",
         type=str,
         default="",
-        help="comma-separated list of OpenType feature tags, e.g. 'smcp,c2sc,onum'",
+        help=(
+            "comma-separated OpenType feature tags or character-variant selections, "
+            "e.g. 'smcp,c2sc,cv01=2'"
+        ),
     )
     group_freezing.add_argument(
         "-s",
@@ -74,72 +111,38 @@ def parseOptions(args: Sequence[str] | None = None) -> Namespace:
 
     group_renaming = parser.add_argument_group("options to control font renaming")
     group_renaming.add_argument(
-        "-S",
-        "--suffix",
-        action="store_true",
-        dest="suffix",
-        help=(
-            "add a suffix to the font family name (by default, the suffix will be "
-            "constructed from the OpenType feature tags)"
-        ),
+        "-S", "--suffix", action="store_true", dest="suffix",
+        help=("add a suffix to the font family name (by default, the suffix will be "
+              "constructed from the OpenType feature tags)"),
     )
     group_renaming.add_argument(
-        "-U",
-        "--usesuffix",
-        action="store",
-        dest="usesuffix",
-        default="",
+        "-U", "--usesuffix", action="store", dest="usesuffix", default="",
         help="use a custom suffix when --suffix is enabled",
     )
     group_renaming.add_argument(
-        "-R",
-        "--replacenames",
-        action="store",
-        dest="replacenames",
-        default="",
-        help=(
-            "search for strings in the font naming tables and replace them, format is "
-            "'search1/replace1,search2/replace2,...'"
-        ),
+        "-R", "--replacenames", action="store", dest="replacenames", default="",
+        help=("search for strings in the font naming tables and replace them, format is "
+              "'search1/replace1,search2/replace2,...'"),
     )
     group_renaming.add_argument(
-        "-i",
-        "--info",
-        action="store_true",
-        dest="info",
+        "-i", "--info", action="store_true", dest="info",
         help="update font version string",
     )
 
     group_reporting = parser.add_argument_group("reporting options")
+    group_reporting.add_argument("-r", "--report", action="store_true", dest="report")
+    group_reporting.add_argument("-n", "--names", action="store_true", dest="names")
+    group_reporting.add_argument("-v", "--verbose", action="store_true", dest="verbose")
     group_reporting.add_argument(
-        "-r",
-        "--report",
-        action="store_true",
-        dest="report",
-        help="report languages, scripts and features in font",
-    )
-    group_reporting.add_argument(
-        "-n",
-        "--names",
-        action="store_true",
-        dest="names",
-        help="output names of remapped glyphs during processing",
-    )
-    group_reporting.add_argument(
-        "-v",
-        "--verbose",
-        action="store_true",
-        dest="verbose",
-        help="print additional information during processing",
-    )
-    group_reporting.add_argument(
-        "-V",
-        "--version",
-        action="version",
-        version=opentype_feature_freezer.__version__,
+        "-V", "--version", action="version", version=opentype_feature_freezer.__version__,
     )
 
-    return parser.parse_args(args)
+    parsed = parser.parse_args(args)
+    try:
+        _, parsed.feature_variants = parseFeatureSelections(parsed.features)
+    except ValueError as exc:
+        parser.error(str(exc))
+    return parsed
 
 
 def main(
@@ -149,7 +152,6 @@ def main(
     logging.basicConfig(format="%(levelname)s: %(message)s")
 
     current_parser_func = parseOptions if parser_func is None else parser_func
-    # args_parsed will be of type Namespace (or the return type of current_parser_func)
     args_parsed: Namespace = current_parser_func(args)
 
     if not Path(args_parsed.inpath).exists():
@@ -159,14 +161,11 @@ def main(
     if args_parsed.verbose:
         logging.getLogger().setLevel(logging.INFO)
 
-    # argparse.Namespace is structurally compatible with types.SimpleNamespace.
-    # RemapByOTL expects argparse.Namespace (updated in __init__.py).
-    # A more robust solution might involve a Protocol.
     p = opentype_feature_freezer.RemapByOTL(args_parsed)
     try:
         p.run()
-    except RuntimeError as e:
-        logging.error(e)
+    except (RuntimeError, ValueError) as exc:
+        logging.error(exc)
         return 1
     if p.success:
         logging.info("Finished processing.")
@@ -177,4 +176,4 @@ def main(
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit
