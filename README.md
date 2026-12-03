@@ -96,7 +96,7 @@ The GUI provides an easy-to-use interface for all the freezing and renaming opti
 1.  **Input Font File:** Click to browse and select your input `.otf` or `.ttf` font file.
 2.  **Output Font File:** Specify where to save the modified font (`[input_filename].featfreeze.otf` by default).
 3.  **Options to control feature freezing:**
-    *   **Features:** Enter a comma-separated list of OpenType feature tags (e.g., `smcp,c2sc,onum`). These are the features you want to "freeze."
+    *   **Features:** Enter comma-separated OpenType feature tags (e.g., `smcp,c2sc,onum`). For a specific character-variant alternate, use `cvNN=N`, where `NN` is the two-digit feature number and `N` is the one-based alternate index (e.g., `cv01=2` selects the second alternate). Entries can be combined, e.g. `smcp,cv01=2`.
     *   **Script:** Optionally, specify an OpenType script tag (e.g., `cyrl`, `latn`) to apply features only for that script. If blank, features are applied across all relevant scripts.
     *   **Lang:** Optionally, specify an OpenType language tag (e.g., `SRB ` for Serbian) to apply features for that specific language system.
     *   **Zap glyphnames...:** (Advanced, TTF only) Removes glyph names from the font, potentially reducing file size.
@@ -125,7 +125,7 @@ pyftfeatfreeze [OPTIONS] INPATH [OUTPATH]
 
 **Common CLI Options:**
 
-*   `-f TAGS, --features TAGS`: Comma-separated OpenType feature tags (e.g., `'smcp,c2sc'`).
+*   `-f TAGS, --features TAGS`: Comma-separated OpenType feature tags (e.g., `'smcp,c2sc'`). Use `cvNN=N` to select the one-based character-variant alternate, e.g. `'cv01=2'` for the second alternate in `cv01`.
 *   `-s SCRIPT, --script SCRIPT`: OpenType script tag (e.g., `cyrl`). If omitted, processing applies to all relevant scripts.
 *   `-l LANG, --lang LANG`: OpenType language tag (e.g., `SRB `).
 *   `-S, --suffix`: Add a suffix to font family name (derived from feature tags).
@@ -152,7 +152,12 @@ pyftfeatfreeze [OPTIONS] INPATH [OUTPATH]
     ```
     *Note: To remap features for multiple script/language combinations, run the tool multiple times, using the output of one run as the input for the next. Apply renaming options (`-S`, `-U`, `-R`) typically on the final run.*
 
-3.  **Only rename parts of the font's internal name (no feature freezing):**
+3.  **Freeze the second alternate from character-variant feature `cv01`:**
+    ```bash
+    pyftfeatfreeze -f 'cv01=2' Font.ttf Font-CV01-2.ttf
+    ```
+
+4.  **Only rename parts of the font's internal name (no feature freezing):**
     ```bash
     pyftfeatfreeze -R 'Lato/Otal,Regular/Rg' Lato-Regular.ttf Otal-Rg.ttf
     ```
@@ -169,9 +174,9 @@ The core logic resides in the `RemapByOTL` class within `src/opentype_feature_fr
     *   It filters these lookups based on user-specified OpenType feature tags (`--features`), script tag (`--script`), and language tag (`--lang`).
     *   If no script is specified, the tool attempts to apply features across all relevant scripts by processing each script tag found. For language systems within a script, if a specific language is not given or does not match an existing `LangSysRecord`, the `DefaultLangSys` for that script is used.
 3.  **Substitution Application:**
-    *   It processes GSUB LookupType 1 (Single Substitution) and LookupType 3 (Alternate Substitution).
+    *   It processes GSUB LookupType 1 (Single Substitution) and LookupType 3 (Alternate Substitution). Character-variant selections such as `cv01=2` choose the one-based requested alternate; other alternate features continue to choose the first alternate.
     *   It also handles LookupType 7 (Extension Substitution) which can wrap Type 1 or Type 3 lookups.
-    *   A substitution mapping is built, tracking which original glyph names should be replaced by which new glyph names. For alternate substitutions, the first alternate glyph from the list is chosen (e.g., `a.alt1` from `[a.alt1, a.alt2]`).
+    *   A substitution mapping is built, tracking which original glyph names should be replaced by which new glyph names. For alternate substitutions, the first alternate is chosen by default; `cv01=2` selects the second alternate from `[a.alt1, a.alt2]`.
 4.  **`cmap` Remapping:**
     *   The font's character map (`cmap` table) is modified. Existing Unicode codepoints that pointed to original glyphs are updated to point to the new glyphs resulting from the applied substitutions. This is what makes the features "default."
 5.  **Font Renaming (Optional):**

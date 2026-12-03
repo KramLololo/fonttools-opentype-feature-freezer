@@ -290,7 +290,7 @@
     <FeatureList>
       <!-- FeatureCount=1 -->
       <FeatureRecord index="0">
-        <FeatureTag value="ss01"/>
+        <FeatureTag value="cv01"/>
         <Feature>
           <!-- LookupCount=2 -->
           <LookupListIndex index="0" value="0"/>

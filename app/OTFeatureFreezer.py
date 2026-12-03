@@ -71,6 +71,7 @@ def parseGuiOptions(args=None):
         epilog=(
             "Examples: "
             "%(prog)s -f 'c2sc,smcp' -S -U SC OpenSans.ttf OpenSansSC.ttf "
+            "%(prog)s -f 'cv01=2' Font.ttf Font-CV2.ttf "
             "%(prog)s -R 'Lato/Otal' Lato-Regular.ttf Otal-Regular.ttf"
         ),
     )
@@ -97,7 +98,10 @@ def parseGuiOptions(args=None):
         dest="features",
         type=str,
         default="",
-        help="comma-separated list of OpenType feature tags, e.g. 'smcp,c2sc,onum'",
+        help=(
+            "comma-separated feature tags or character-variant selections, "
+            "e.g. 'smcp,c2sc,cv01=2' to select the second cv01 alternate"
+        ),
     )
     group_freezing.add_argument(
         "-s",

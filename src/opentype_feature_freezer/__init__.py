@@ -20,6 +20,36 @@ except PackageNotFoundError:  # pragma: no cover - not installed as a package
 logger = logging.getLogger(__name__)
 
 
+def parseFeatureSelections(value: str) -> tuple[list[str], dict[str, int]]:
+    """Parse feature tags and one-based character-variant selections."""
+    feature_tags: list[str] = []
+    variants: dict[str, int] = {}
+
+    for raw_entry in value.split(","):
+        entry = raw_entry.strip()
+        if not entry:
+            continue
+
+        if "=" in entry:
+            tag, raw_variant = entry.split("=", 1)
+            tag = tag.strip().lower()
+            raw_variant = raw_variant.strip()
+            if len(tag) != 4 or not tag.startswith("cv") or not tag[2:].isdigit():
+                raise ValueError(
+                    f"Invalid character-variant selection '{entry}'. Use cv01=2 syntax."
+                )
+            if not raw_variant.isdigit() or int(raw_variant) < 1:
+                raise ValueError(
+                    f"Invalid character-variant selection '{entry}'. Variant must be >= 1."
+                )
+            variants[tag] = int(raw_variant)
+            feature_tags.append(tag)
+        else:
+            feature_tags.append(entry.lower())
+
+    return feature_tags, variants
+
+
 class RemapByOTL:
     def __init__(self, options: Namespace):
         self.inpath: os.PathLike = options.inpath
@@ -31,6 +61,7 @@ class RemapByOTL:
         self.filterByLangSys: str | None = None
         self.filterByScript: str | None = None
         self.LookupList: list[int] | None = None
+        self.lookup_variants: dict[int, tuple[int, str]] = {}
         self.names: list[str] = []
         self.options: Namespace = options
         self.reportFeature: list[str] = []
@@ -139,7 +170,10 @@ class RemapByOTL:
     def filterLookupList(self) -> None:
         self.success = True
         assert self.ttx is not None
-        self.filterByFeatures = self.options.features.split(",")
+        self.lookup_variants = {}
+        self.filterByFeatures, feature_variants = parseFeatureSelections(
+            self.options.features
+        )
         logger.info("[filterLookupList] Features to apply: %s", self.filterByFeatures)
         if "GSUB" not in self.ttx:
             self.success = True
@@ -153,10 +187,26 @@ class RemapByOTL:
 
         assert self.FeatureIndex is not None
         for fi in self.FeatureIndex:
-            if gsub.FeatureList.FeatureRecord[fi].FeatureTag in self.filterByFeatures:
-                lookup_list_set.update(
-                    gsub.FeatureList.FeatureRecord[fi].Feature.LookupListIndex
-                )
+            feature_record = gsub.FeatureList.FeatureRecord[fi]
+            feature_tag = feature_record.FeatureTag
+            if feature_tag not in self.filterByFeatures:
+                continue
+            feature_lookups = feature_record.Feature.LookupListIndex
+            lookup_list_set.update(feature_lookups)
+            if feature_tag in feature_variants:
+                requested_variant = feature_variants[feature_tag]
+                for lookup_id in feature_lookups:
+                    prior_variant = self.lookup_variants.get(lookup_id)
+                    if prior_variant and prior_variant[0] != requested_variant:
+                        raise ValueError(
+                            f"Conflicting character-variant selections for lookup "
+                            f"{lookup_id}: {prior_variant[1]}={prior_variant[0]} and "
+                            f"{feature_tag}={requested_variant}."
+                        )
+                    self.lookup_variants[lookup_id] = (
+                        requested_variant,
+                        feature_tag,
+                    )
         self.LookupList = sorted(lookup_list_set)
         logger.info(f"[filterLookupList] Lookups: {self.LookupList}")
 
@@ -201,11 +251,21 @@ class RemapByOTL:
                             self.subs1[i] = sub_out
 
                 for sub_in, sub_out_glyph_list in alternates.items():
-                    if sub_out_glyph_list:
-                        sub_out_first = sub_out_glyph_list[0]
-                        for i, current_glyph in enumerate(self.subs1):
-                            if current_glyph == sub_in:
-                                self.subs1[i] = sub_out_first
+                    requested_variant, feature_tag = self.lookup_variants.get(
+                        LookupID, (1, "alternate feature")
+                    )
+                    if requested_variant > len(sub_out_glyph_list):
+                        if LookupID in self.lookup_variants:
+                            raise ValueError(
+                                f"Requested variant {requested_variant} for feature "
+                                f"{feature_tag}, glyph '{sub_in}', but only "
+                                f"{len(sub_out_glyph_list)} alternate(s) are available."
+                            )
+                        continue
+                    selected_alternate = sub_out_glyph_list[requested_variant - 1]
+                    for i, current_glyph in enumerate(self.subs1):
+                        if current_glyph == sub_in:
+                            self.subs1[i] = selected_alternate
 
         if len(self.subs0) != len(self.subs1):
             raise RuntimeError("Internal error: Substitution mapping out of sync.")

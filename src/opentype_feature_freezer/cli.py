@@ -7,43 +7,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import opentype_feature_freezer
+from opentype_feature_freezer import parseFeatureSelections
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
-
-
-def parseFeatureSelections(value: str) -> tuple[list[str], dict[str, int]]:
-    """Parse feature tags and character-variant selections.
-
-    Plain entries such as ``smcp`` remain feature tags. Entries such as
-    ``cv01=2`` are character-variant selections whose numbers are one-based.
-    """
-    feature_tags: list[str] = []
-    variants: dict[str, int] = {}
-
-    for raw_entry in value.split(","):
-        entry = raw_entry.strip()
-        if not entry:
-            continue
-
-        if "=" in entry:
-            tag, raw_variant = entry.split("=", 1)
-            tag = tag.strip().lower()
-            raw_variant = raw_variant.strip()
-            if len(tag) != 4 or not tag.startswith("cv") or not tag[2:].isdigit():
-                raise ValueError(
-                    f"Invalid character-variant selection '{entry}'. Use cv01=2 syntax."
-                )
-            if not raw_variant.isdigit() or int(raw_variant) < 1:
-                raise ValueError(
-                    f"Invalid character-variant selection '{entry}'. Variant must be >= 1."
-                )
-            variants[tag] = int(raw_variant)
-            feature_tags.append(tag)
-        else:
-            feature_tags.append(entry.lower())
-
-    return feature_tags, variants
 
 
 def parseOptions(args: Sequence[str] | None = None) -> Namespace:

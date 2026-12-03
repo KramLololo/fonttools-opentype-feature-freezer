@@ -69,7 +69,7 @@ def test_warn_substituting_glyphs_without_unicode(tmp_path, shared_datadir, capl
     font_path = tmp_path / "Test.ttf"
     font.save(font_path)
 
-    opentype_feature_freezer.cli.main(["-v", "-f", "ss01", "--names", str(font_path)])
+    opentype_feature_freezer.cli.main(["-v", "-f", "cv01", "--names", str(font_path)])
     assert any(
         record.levelno == logging.WARNING
         and "neither has a Unicode value" in record.message
@@ -81,3 +81,34 @@ def test_warn_substituting_glyphs_without_unicode(tmp_path, shared_datadir, capl
     )
     cmap = font_processed.getBestCmap()
     assert cmap == {0x61: "a.alt1"}  # Takes the first alternate
+
+
+def test_character_variant_selects_requested_alternate(tmp_path, shared_datadir):
+    font = fontTools.ttLib.TTFont()
+    font.importXML(shared_datadir / "SubGlyphsWithoutUnicode.ttx")
+    font_path = tmp_path / "Test.ttf"
+    font.save(font_path)
+
+    result = opentype_feature_freezer.cli.main(["-f", "cv01=2", str(font_path)])
+    assert result == 0
+
+    font_processed = fontTools.ttLib.TTFont(
+        tmp_path / (font_path.name + ".featfreeze.otf")
+    )
+    assert font_processed.getBestCmap() == {0x61: "a.alt2"}
+
+
+def test_character_variant_out_of_range_fails_clearly(
+    tmp_path, shared_datadir, caplog
+):
+    font = fontTools.ttLib.TTFont()
+    font.importXML(shared_datadir / "SubGlyphsWithoutUnicode.ttx")
+    font_path = tmp_path / "Test.ttf"
+    font.save(font_path)
+
+    assert opentype_feature_freezer.cli.main(["-f", "cv01=3", str(font_path)]) == 1
+    assert any(
+        "Requested variant 3 for feature cv01" in record.message
+        and "only 2 alternate(s) are available" in record.message
+        for record in caplog.records
+    )
