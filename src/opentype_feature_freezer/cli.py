@@ -13,6 +13,29 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
 
+def parseFeatureSelections(value: str) -> tuple[list[str], dict[str, int]]:
+    """Parse comma-separated font feature list."""
+    feature_tags: list[str] = []
+    variants: dict[str, int] = {}
+
+    value.replace(" ", "")
+    for entry in value.split(","):
+        if not entry:
+            continue
+
+        if "=" in entry:
+            tag, raw_variant = entry.split("=", 1)
+            if not raw_variant.isdigit() or (variant := int(raw_variant)) < 0:
+                raise ValueError(
+                    f"Invalid character-variant selection '{entry}'. Variant must be a number >= 0."
+                )
+            variants[tag] = variant
+            feature_tags.append(tag)
+        else:
+            feature_tags.append(entry)
+
+    return feature_tags, variants
+
 def parseOptions(args: Sequence[str] | None = None) -> Namespace:
     parser = ArgumentParser(
         description=(
